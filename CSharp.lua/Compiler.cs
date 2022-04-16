@@ -14,6 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
+using Microsoft.CodeAnalysis.CSharp;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.Contracts;
@@ -112,20 +113,23 @@ namespace CSharpLua {
 
             libs.Add(path);
           } else {
-            throw new CmdArgumentException($"-l {path} is not found");
+            luaModuleLibs.Add(Path.GetFileNameWithoutExtension(path));
+            //throw new CmdArgumentException($"-l {path} is not found");
           }
         }
       }
       return libs;
     }
 
-    public void Compile() {
+    public LuaSyntaxGenerator Compile(CSharpCompilation compilation = null) {
+      var generator = GetGenerator(compilation);
       if (Include == null) {
-        GetGenerator().Generate(output_);
+        generator.Generate(output_);
       } else {
         var luaSystemLibs = GetIncludeCorSystemPaths(Include);
-        GetGenerator().GenerateSingleFile("out.lua", output_, luaSystemLibs);
+        generator.GenerateSingleFile("out.lua", output_, luaSystemLibs);
       }
+      return generator;
     }
 
     private static IEnumerable<string> GetIncludeCorSystemPaths(string dir) {
@@ -162,7 +166,7 @@ namespace CSharpLua {
       return Utility.Split(input_);
     }
 
-    private LuaSyntaxGenerator GetGenerator() {
+    private LuaSyntaxGenerator GetGenerator(CSharpCompilation compilation = null) {
       var files = GetSourceFiles(out bool isDirectory);
       var codes = files.Select(i => (File.ReadAllText(i), i));
       var libs = GetLibs(libs_, out var luaModuleLibs);
@@ -178,7 +182,7 @@ namespace CSharpLua {
         IsPreventDebugObject = IsPreventDebugObject,
         IsNotConstantForEnum = IsNotConstantForEnum,
       };
-      return new LuaSyntaxGenerator(codes, libs, cscArguments_, Metas, setting);
+      return new LuaSyntaxGenerator(codes, libs, cscArguments_, Metas, setting, compilation);
     }
 
     public static string CompileSingleCode(string code) {

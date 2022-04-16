@@ -132,6 +132,8 @@ namespace CSharpLua {
     private IMethodSymbol mainEntryPoint_;
     public INamedTypeSymbol SystemExceptionTypeSymbol { get; }
     private readonly INamedTypeSymbol monoBehaviourTypeSymbol_;
+    public IEnumerable<string> Modules { get; private set; }
+    public IEnumerable<string> ExportTypes => GetExportTypes().Select(x => GetTypeShortName(x).ValueText);
 
     static LuaSyntaxGenerator() {
       Contract.ContractFailed += (_, e) => {
@@ -184,13 +186,17 @@ namespace CSharpLua {
       return paths.Select(i => new FileStream(i, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
     }
 
-    public LuaSyntaxGenerator(IEnumerable<(string Text, string Path)> codes, IEnumerable<string> libs, IEnumerable<string> cscArguments, IEnumerable<string> metas, SettingInfo setting)
-      : this(codes, ToFileStreams(libs), cscArguments, ToFileStreams(metas), setting) {
+    public LuaSyntaxGenerator(IEnumerable<(string Text, string Path)> codes, IEnumerable<string> libs, IEnumerable<string> cscArguments, IEnumerable<string> metas, SettingInfo setting, CSharpCompilation compilation = null)
+      : this(codes, ToFileStreams(libs), cscArguments, ToFileStreams(metas), setting, compilation) {
     }
 
-    public LuaSyntaxGenerator(IEnumerable<(string Text, string Path)> codes, IEnumerable<Stream> libs, IEnumerable<string> cscArguments, IEnumerable<Stream> metas, SettingInfo setting) {
+    public LuaSyntaxGenerator(IEnumerable<(string Text, string Path)> codes, IEnumerable<Stream> libs, IEnumerable<string> cscArguments, IEnumerable<Stream> metas, SettingInfo setting, CSharpCompilation compilation = null) {
       Setting = setting;
-      (compilation_, CommandLineArguments) = BuildCompilation(codes, libs, cscArguments);
+
+      compilation_ = compilation;
+      CommandLineArguments = CSharpCommandLineParser.Default.Parse((cscArguments ?? Array.Empty<string>()).Concat(new[] { "-define:__CSharpLua__" }), null, null); ;
+      //(compilation_, CommandLineArguments) = BuildCompilation(codes, libs, cscArguments);
+
       XmlMetaProvider = new XmlMetaProvider(metas);
       if (Setting.ExportEnums != null) {
         exportEnums_.UnionWith(Setting.ExportEnums);
@@ -257,6 +263,7 @@ namespace CSharpLua {
         modules.Add(module);
       }
       ExportManifestFile(modules, outFolder);
+      this.Modules = modules;
     }
 
     public void GenerateSingleFile(string outFile, string outFolder, IEnumerable<string> luaSystemLibs) {
@@ -561,7 +568,7 @@ namespace CSharpLua {
           }
 
           if (count >= kMaxLoopCount) {
-            throw new BugErrorException($"check depend failed, {string.Join(',', lastTypes)}");
+            throw new BugErrorException($"check depend failed, {string.Join(",", lastTypes)}");
           }
 
           typesList.Add(parentTypes.ToList());
@@ -1332,7 +1339,9 @@ namespace CSharpLua {
     }
 
     private void CheckRefactorInnerNames() {
-      foreach (var (symbol, value) in propertyOrEventInnerFieldNames_) {
+      foreach (var kvPair in propertyOrEventInnerFieldNames_) {
+        var symbol = kvPair.Key;
+        var value = kvPair.Value;
         string newName = GetInnerGetRefactorName(symbol);
         value.Update(newName);
         TryAddNewUsedName(symbol.ContainingType, newName);

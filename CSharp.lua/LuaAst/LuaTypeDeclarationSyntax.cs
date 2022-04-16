@@ -307,6 +307,7 @@ namespace CSharpLua.LuaAst {
       LuaPropertyOrEventIdentifierNameSyntax get, set;
       if (isProperty) {
         get = new LuaPropertyOrEventIdentifierNameSyntax(true, true, name);
+        // set = new LuaPropertyOrEventIdentifierNameSyntax(true, false, name);
         set = isGetOnly ? null : new LuaPropertyOrEventIdentifierNameSyntax(true, false, name);
       } else {
         get = new LuaPropertyOrEventIdentifierNameSyntax(false, true, name);

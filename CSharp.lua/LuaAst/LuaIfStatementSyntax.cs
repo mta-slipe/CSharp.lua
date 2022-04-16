@@ -141,7 +141,9 @@ namespace CSharpLua.LuaAst {
       if (CaseLabels.Count > 0) {
         Contract.Assert(headIfStatement_ != null);
         caseLabelVariables_.Variables.AddRange(CaseLabels.Values);
-        foreach (var (index, labelIdentifier) in CaseLabels) {
+        foreach (var kvPair in CaseLabels) {
+          var index = kvPair.Key;
+          var labelIdentifier = kvPair.Value;
           var caseLabelStatement = FindMatchIfStatement(index);
           RepeatStatement.Body.Statements.Add(new LuaLabeledStatement(labelIdentifier));
           LuaIfStatementSyntax ifStatement = new LuaIfStatementSyntax(labelIdentifier);
