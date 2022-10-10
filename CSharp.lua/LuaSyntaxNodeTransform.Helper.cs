@@ -31,8 +31,8 @@ namespace CSharpLua {
   public sealed partial class LuaSyntaxNodeTransform {
     private sealed class FunctionUpValuesInfo {
       private readonly HashSet<string> strings_ = new();
-      private readonly HashSet<ISymbol> symbols_ = new();
-      private readonly Dictionary<ISymbol, bool> maxSymbols_ = new();
+      private readonly HashSet<ISymbol> symbols_ = new(SymbolEqualityComparer.Default);
+      private readonly Dictionary<ISymbol, bool> maxSymbols_ = new(SymbolEqualityComparer.Default);
 
       public int Count { get; private set; }
 
@@ -81,7 +81,7 @@ namespace CSharpLua {
 
     private static readonly Regex codeTemplateRegex_ = new(@"(,?\s*)\{(\*?[\w|`]+)\}", RegexOptions.Compiled);
     private static readonly Regex unicodeRegex_ = new(@"\\u([0-9a-fA-F]{4})", RegexOptions.Compiled);
-    private readonly Dictionary<ISymbol, LuaIdentifierNameSyntax> localReservedNames_ = new();
+    private readonly Dictionary<ISymbol, LuaIdentifierNameSyntax> localReservedNames_ = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<LuaFunctionExpressionSyntax, FunctionUpValuesInfo> functionUpValues_ = new();
     private int localMappingCounter_;
     private readonly Stack<bool> checks_ = new();
@@ -272,17 +272,6 @@ namespace CSharpLua {
       return searcher.Find(node);
     }
 
-    private sealed class ReturnStatementSearcher : LuaSyntaxSearcher {
-      public override void VisitReturnStatement(ReturnStatementSyntax node) {
-        Found();
-      }
-    }
-
-    private bool IsReturnExists(SyntaxNode node) {
-      ReturnStatementSearcher searcher = new ReturnStatementSearcher();
-      return searcher.Find(node);
-    }
-
     private int GetCaseLabelIndex(GotoStatementSyntax node) {
       var switchStatement = (SwitchStatementSyntax)FindParent(node, SyntaxKind.SwitchStatement);
       int index = 0;
@@ -443,6 +432,10 @@ namespace CSharpLua {
       return generator_.IsMoreThanLocalVariables(symbol);
     }
 
+    private bool IsMoreThanUpValueStaticInitField(ISymbol symbol) {
+      return generator_.IsMorenThanUpValueStaticCtorField(symbol);
+    }
+
     private bool IsInternalMember(ISymbol symbol) {
       if (symbol.IsFromCode()) {
         bool isVirtual = symbol.IsOverridable() && !generator_.IsSealed(symbol.ContainingType);
@@ -464,7 +457,7 @@ namespace CSharpLua {
 
     private LuaExpressionSyntax BuildArray(IArrayTypeSymbol symbol, LuaExpressionSyntax arrayType, IList<LuaExpressionSyntax> elements) {
       var invocation = new LuaInvocationExpressionSyntax(arrayType);
-      var table = new LuaTableExpression(elements) { IsSingleLine = true };
+      var table = new LuaTableExpression(elements);
       bool isElementNotNull = (symbol.ElementType.IsValueType && !symbol.ElementType.IsNullableType()) 
         || elements.All(i => i is LuaLiteralExpressionSyntax && i != LuaIdentifierLiteralExpressionSyntax.Nil);
       if (isElementNotNull) {
@@ -474,6 +467,7 @@ namespace CSharpLua {
         invocation.AddArgument(elements.Count);
         invocation.AddArgument(table);
       }
+      table.IsSingleLine = elements.All(i => i is LuaLiteralExpressionSyntax || i is LuaIdentifierNameSyntax);
       return invocation;
     }
 
@@ -804,9 +798,14 @@ namespace CSharpLua {
     }
 
     private bool MayBeNullOrFalse(ExpressionSyntax conditionalWhenTrue) {
-      if (conditionalWhenTrue.IsKind(SyntaxKind.NullLiteralExpression)) {
-        return true;
+      switch (conditionalWhenTrue.Kind()) {
+        case SyntaxKind.NullLiteralExpression:
+          return true;
+
+        case SyntaxKind.ParenthesizedLambdaExpression:
+          return false;
       }
+
       var type = semanticModel_.GetTypeInfo(conditionalWhenTrue!).Type;
       return MayBeNull(conditionalWhenTrue, type) || MayBeFalse(conditionalWhenTrue, type);
     }
@@ -887,12 +886,7 @@ namespace CSharpLua {
 
     private int MaxUpValueCount {
       get {
-        int count = LuaSyntaxNode.kUpvaluesMaxCount - 2;
-        var methodSymbol = CurMethodInfoOrNull?.Symbol;
-        if (methodSymbol?.MethodKind == MethodKind.SharedConstructor) {
-          count -= methodSymbol.GetSharedConstructorFieldNeedUpValueCount();
-        }
-        return count;
+        return generator_.GetMethodMaxUpValueCount(CurMethodInfoOrNull?.Symbol);
       }
     }
 
@@ -1421,9 +1415,8 @@ namespace CSharpLua {
     }
 
     private void CheckConversion(ExpressionSyntax node, ref LuaExpressionSyntax expression) {
-      var conversion = semanticModel_.GetConversion(node);
-      if (conversion.IsUserDefined && conversion.IsImplicit) {
-        expression = BuildConversionExpression(conversion.MethodSymbol, expression);
+      if (semanticModel_.IsUserConversion(node, out var methodSymbol)) {
+        expression = BuildConversionExpression(methodSymbol, expression);
       }
     }
 
@@ -1545,7 +1538,7 @@ namespace CSharpLua {
     private sealed class SymbolAssignmentSearcher : LuaSyntaxSearcher {
       private readonly LuaSyntaxGenerator generator_;
       private readonly ISymbol symbol_;
-      private readonly HashSet<IMethodSymbol> methods_ = new();
+      private readonly HashSet<IMethodSymbol> methods_ = new(SymbolEqualityComparer.Default);
 
       public SymbolAssignmentSearcher(LuaSyntaxGenerator generator, ISymbol symbol) {
         generator_ = generator;
@@ -1920,7 +1913,7 @@ namespace CSharpLua {
               return 1;
             }
           } else {
-            if (typeSymbol.IsRecordType()) {
+            if (typeSymbol.IsRecord) {
               int posIndex = ctors.FindIndex(i => i.Parameters.Length == 1 && i.Parameters[0].Type.EQ(typeSymbol));
               Contract.Assert(posIndex != -1);
               ctors.RemoveAt(posIndex);
@@ -1952,6 +1945,34 @@ namespace CSharpLua {
 
     private bool IsYieldStatementExists(SyntaxNode root) {
       return new YieldStatementSearcher().Find(root);
+    }
+
+    private bool IsGotoStatementExists(LuaBlockSyntax block, string label) {
+      return block.Statements.Exists(i => IsGotoStatementExists(i, label));
+    }
+
+    private bool IsGotoStatementExists(LuaStatementSyntax statement, string label) {
+      if (statement is LuaGotoStatement labeledStatement && labeledStatement.Identifier.ValueText == label) {
+        return true;
+      }
+
+      if (statement is LuaIfStatementSyntax ifStatement) {
+        if (IsGotoStatementExists(ifStatement.Body, label)) {
+          return true;
+        }
+
+        if (ifStatement.Else != null && IsGotoStatementExists(ifStatement.Else.Body, label)) {
+          return true;
+        }
+      }
+
+      if (statement is LuaWhileStatementSyntax whileStatement) {
+        if (IsGotoStatementExists(whileStatement.Body, label)) {
+          return true;
+        }
+      }
+
+      return false;
     }
 
     private sealed class RecursionCallSearcher : LuaSyntaxSearcher {
@@ -2100,6 +2121,7 @@ namespace CSharpLua {
       methodInfos_.Pop();
       generator_.AddInlineSymbol(symbol);
 
+      CurBlock.AddStatement(new LuaShortCommentStatement($" inline {symbol}"));
       inlineExpression = CompressionInliningBlock(root, block, methodInfo, isThisMemberAccess);
       if (inlineExpression != null) {
         CurFunction.TempCount = prevFunctionTempCount;
@@ -2107,7 +2129,6 @@ namespace CSharpLua {
         return true;
       }
 
-      CurBlock.AddStatement(new LuaShortCommentStatement($" inline {symbol}"));
       if (methodInfo.InliningReturnVars.Count > 0) {
         CurBlock.AddStatement(new LuaLocalVariablesSyntax(methodInfo.InliningReturnVars));
       }
@@ -2115,8 +2136,8 @@ namespace CSharpLua {
       if (methodInfo.HasInlineGoto) {
         block.Statements.Add(new LuaLabeledStatement(LuaIdentifierNameSyntax.InlineReturnLabel));
       }
-      CurBlock.AddStatement(block.Statements.Count == 1 ? block.Statements.First() : block);
 
+      CurBlock.AddStatement(block.Statements.Count == 1 ? block.Statements.First() : block);
       if (methodInfo.InliningReturnVars.Count > 0) {
         inlineExpression = new LuaSequenceListExpressionSyntax(methodInfo.InliningReturnVars);
         if (refOrOutParameters.Count == 0 && root.Parent.IsKind(SyntaxKind.ExpressionStatement)) {
@@ -2289,7 +2310,10 @@ namespace CSharpLua {
           }
           expressionBody = returnStatement.Expression;
         } else {
-          expressionBody = accessor.ExpressionBody.Expression;
+          expressionBody = accessor.ExpressionBody?.Expression;
+          if (expressionBody == null) {
+            return false;
+          }
         }
       } else if (propertyDeclaration.ExpressionBody != null) {
         expressionBody = propertyDeclaration.ExpressionBody.Expression;

@@ -183,9 +183,14 @@ namespace CSharpLua {
     }
 
     public override LuaSyntaxNode VisitInitializerExpression(InitializerExpressionSyntax node) {
-      Contract.Assert(node.IsKind(SyntaxKind.ArrayInitializerExpression));
-      var arrayType = (IArrayTypeSymbol)semanticModel_.GetTypeInfo(node).ConvertedType;
-      return BuildArrayTypeFromInitializer(arrayType, node);
+      if (node.IsKind(SyntaxKind.ArrayInitializerExpression)) {
+        var arrayType = (IArrayTypeSymbol)semanticModel_.GetTypeInfo(node).ConvertedType;
+        return BuildArrayTypeFromInitializer(arrayType, node);
+      }
+
+      var type = semanticModel_.GetTypeInfo(node!.Parent!).Type;
+      var expression = GetTypeName(type);
+      return expression.Invocation();
     }
 
     public override LuaSyntaxNode VisitBracketedArgumentList(BracketedArgumentListSyntax node) {
@@ -977,8 +982,13 @@ namespace CSharpLua {
         return conditionalTemps_.Peek();
       }
       var nameExpression = node.Name.AcceptExpression(this);
+      var target = conditionalTemps_.Peek();
+      if (generator_.IsInlineSymbol(symbol)) {
+        return nameExpression;
+      }
+
       bool isObjectColon = symbol.Kind == SymbolKind.Method || (symbol.Kind == SymbolKind.Property && !IsPropertyFieldOrEventField(symbol));
-      return conditionalTemps_.Peek().MemberAccess(nameExpression, isObjectColon);
+      return target.MemberAccess(nameExpression, isObjectColon);
     }
 
     public override LuaSyntaxNode VisitElementBindingExpression(ElementBindingExpressionSyntax node) {
@@ -1130,8 +1140,17 @@ namespace CSharpLua {
       return obj switch {
         LuaIdentifierNameSyntax s => new LuaStringLiteralExpressionSyntax(s),
         ExpressionSyntax e => WrapStringConcatExpression(e),
+        InterpolationSyntax e => WrapStringConcatExpression(e.Expression, e.FormatClause?.AcceptExpression(this), e.AlignmentClause?.AcceptExpression(this)),
         _ => (LuaBinaryExpressionSyntax)obj
       };
+    }
+
+    public override LuaSyntaxNode VisitInterpolationFormatClause(InterpolationFormatClauseSyntax node) {
+      return  new LuaStringLiteralExpressionSyntax(node.FormatStringToken.ValueText);
+    }
+
+    public override LuaSyntaxNode VisitInterpolationAlignmentClause(InterpolationAlignmentClauseSyntax node) {
+      return node.Value.AcceptExpression(this);
     }
 
     private LuaBinaryExpressionSyntax ConcatInterpolatedString(object left, object right) {
@@ -1144,8 +1163,7 @@ namespace CSharpLua {
         if (content.IsKind(SyntaxKind.InterpolatedStringText)) {
           expressions.Add(content.Accept(this));
         } else {
-          var interpolation = (InterpolationSyntax)content;
-          expressions.Add(interpolation.Expression);
+          expressions.Add((InterpolationSyntax)content);
         }
       }
 
@@ -1329,9 +1347,7 @@ namespace CSharpLua {
 
     private LuaExpressionSyntax BuildIsConstantExpression(LuaExpressionSyntax leftExpression, CSharpSyntaxNode right, Optional<object> constValue) {
       const string kIsNaNMethodName = "System.Double.IsNaN";
-
-      Contract.Assert(constValue.HasValue);
-      if (constValue.Value is double.NaN) {
+      if (constValue.HasValue && constValue.Value is double.NaN) {
         return new LuaInvocationExpressionSyntax(kIsNaNMethodName, leftExpression);
       }
 
