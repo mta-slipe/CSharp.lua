@@ -177,6 +177,8 @@ namespace CSharpLua {
     internal void Render(LuaFunctionExpressionSyntax node) {
       Write(node.FunctionKeyword);
       WriteSpace();
+      if (node.Name != null)
+        Write(node.Name);
       node.ParameterList.Render(this);
       node.Body.Render(this);
     }

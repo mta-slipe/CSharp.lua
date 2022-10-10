@@ -603,11 +603,14 @@ namespace CSharpLua {
           t.Add("files", new LuaTableExpression(moduleFiles.Select(i => new LuaStringLiteralExpressionSyntax(i))));
           t.Add("types", new LuaTableExpression(types.Select(i => new LuaStringLiteralExpressionSyntax(GetTypeShortName(i)))));
           FillManifestInitConf(t);
-          var functionExpression = new LuaFunctionExpressionSyntax();
+          var functionExpression = new LuaFunctionExpressionSyntax() {
+            Name = $"{this.compilation_.AssemblyName}Manifest"
+          };
           functionExpression.AddParameter("path");
           functionExpression.AddStatement(new LuaReturnStatementSyntax(LuaIdentifierNameSyntax.SystemInit.Invocation(t)));
+
           var luaCompilationUnit = new LuaCompilationUnitSyntax();
-          luaCompilationUnit.AddStatement(new LuaReturnStatementSyntax(functionExpression));
+          luaCompilationUnit.AddStatement(functionExpression);
           string outFile = Path.Combine(outFolder, "manifest.lua");
           Write(luaCompilationUnit, outFile);
         }

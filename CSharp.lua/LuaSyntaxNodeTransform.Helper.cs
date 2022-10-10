@@ -1912,7 +1912,7 @@ namespace CSharpLua {
           var ctors = typeSymbol.InstanceConstructors.ToList();
           int firstCtorIndex;
           if (typeSymbol.IsValueType) {
-            Contract.Assert(ctors.Last().IsImplicitlyDeclared);
+            //Contract.Assert(ctors.Last().IsImplicitlyDeclared);
             firstCtorIndex = ctors.IndexOf(i => i.IsNotNullParameterExists());
             if (firstCtorIndex == -1) {
               firstCtorIndex = ctors.Count - 1;
