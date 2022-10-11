@@ -183,7 +183,12 @@ namespace CSharpLua {
     }
 
     private static IEnumerable<Stream> ToFileStreams(IEnumerable<string> paths) {
-      return paths.Select(i => new FileStream(i, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+      return paths.Select<string, Stream>(i => {
+        if (i.ToLower().EndsWith("system.xml")) {
+          return SystemXml.Content;
+        }
+        return new FileStream(i, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+      });
     }
 
     public LuaSyntaxGenerator(IEnumerable<(string Text, string Path)> codes, IEnumerable<string> libs, IEnumerable<string> cscArguments, IEnumerable<string> metas, SettingInfo setting, CSharpCompilation compilation = null)
