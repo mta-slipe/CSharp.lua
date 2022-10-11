@@ -1137,10 +1137,10 @@ namespace CSharpLua {
               typeExpression = GetTypeName(symbol.ContainingType);
             }
             bool isGetOnly = symbol.SetMethod == null;
+            //isGetOnly = false; // prevent setters from not being generated
             var (getName, setName) = CurType.AddProperty(propertyName, innerName, valueExpression, isImmutable && valueIsLiteral, isStatic, isPrivate, typeExpression, statements, isGetOnly);
             getMethod = new PropertyMethodResult(getName);
             setMethod = isGetOnly ? null : new PropertyMethodResult(setName);
-            // setMethod = new PropertyMethodResult(setName);
           }
         }
 

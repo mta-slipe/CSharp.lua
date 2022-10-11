@@ -605,19 +605,25 @@ namespace CSharpLua {
         moduleFiles.Sort();
         var types = GetExportTypes();
         if (types.Count > 0) {
+          var functionName = $"{this.compilation_.AssemblyName}Manifest";
+
           var t = new LuaTableExpression();
           t.Add("path", "path");
           t.Add("files", new LuaTableExpression(moduleFiles.Select(i => new LuaStringLiteralExpressionSyntax(i))));
           t.Add("types", new LuaTableExpression(types.Select(i => new LuaStringLiteralExpressionSyntax(GetTypeShortName(i)))));
           FillManifestInitConf(t);
           var functionExpression = new LuaFunctionExpressionSyntax() {
-            Name = $"{this.compilation_.AssemblyName}Manifest"
+            Name = functionName
           };
           functionExpression.AddParameter("path");
           functionExpression.AddStatement(new LuaReturnStatementSyntax(LuaIdentifierNameSyntax.SystemInit.Invocation(t)));
 
           var luaCompilationUnit = new LuaCompilationUnitSyntax();
           luaCompilationUnit.AddStatement(functionExpression);
+
+          var call = new LuaInvocationExpressionSyntax(functionName);
+          luaCompilationUnit.AddStatement(call);
+
           string outFile = Path.Combine(outFolder, "manifest.lua");
           Write(luaCompilationUnit, outFile);
         }
