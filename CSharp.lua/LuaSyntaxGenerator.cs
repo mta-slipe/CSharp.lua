@@ -610,7 +610,9 @@ namespace CSharpLua {
         moduleFiles.Sort();
         var types = GetExportTypes();
         if (types.Count > 0) {
-          var functionName = $"{this.compilation_.AssemblyName}Manifest";
+          var functionName = $"{this.compilation_.AssemblyName}Manifest"
+            .Replace(" ", "")
+            .Replace(".", "");
 
           var t = new LuaTableExpression();
           t.Add("path", "path");
