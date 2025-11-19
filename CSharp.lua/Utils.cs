@@ -260,7 +260,7 @@ namespace CSharpLua {
       const string CurrentDirectorySign1 = "~/";
       const string CurrentDirectorySign2 = "~\\";
 
-      var baseDirectory = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+      var baseDirectory = Directory.GetCurrentDirectory(); //  Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
 
       if (path.StartsWith(CurrentDirectorySign1)) {
         return Path.Combine(baseDirectory, path[CurrentDirectorySign1.Length..]);

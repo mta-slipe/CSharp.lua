@@ -26,20 +26,4 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="4.0.1" />
   </ItemGroup>
-
-  <ItemGroup>
-    <None Update="CoreSystem.Lua\manifest.json">
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-    </None>
-      <None Update="CoreSystem.Lua/CoreSystem/**/*.lua">
-          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-      </None>
-      <None Update="CoreSystem.Lua/all.lua">
-          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-      </None>
-      <None Update="CoreSystem.Lua/manifest.json">
-          <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-      </None>
-  </ItemGroup>
-
 </Project>
